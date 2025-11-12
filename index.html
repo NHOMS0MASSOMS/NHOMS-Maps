@@ -381,62 +381,110 @@
             "Nashua": {
                 dedicated: true,
                 doctors: "Dr. N. Moavenian",
-                itcs: "Maggie Goulski; Bonnie Terrio"
+                itcs: "Maggie Goulski; Bonnie Terrio",
+                address: "33 Trafalgar Sq, Ste 201, Nashua, NH 03063",
+                lat: 42.7654,
+                lon: -71.4676,
+                corridor: "NH-South"
             },
             "Manchester": {
                 dedicated: false,
                 doctors: "Dr. J. Bean; Dr. Z. Daniels",
-                itcs: "Jessica Perron"
+                itcs: "Jessica Perron",
+                address: "4 Elliot Way, Ste 300, Manchester, NH 03103",
+                lat: 42.9956,
+                lon: -71.4548,
+                corridor: "NH-Central"
             },
             "Concord": {
                 dedicated: true,
                 doctors: "Dr. J. Bean; Dr. Z. Daniels",
-                itcs: "Alisa Promthong"
+                itcs: "Alisa Promthong",
+                address: "5 Sheep Davis Rd, Pembroke, NH 03275",
+                lat: 43.1459,
+                lon: -71.457,
+                corridor: "NH-Central"
             },
             "Salem": {
                 dedicated: false,
                 doctors: "Dr. I. Ahson; Dr. M. Frykenberg; Dr. B. Keyser (implants only)",
-                itcs: "Shantel Cruz"
+                itcs: "Shantel Cruz",
+                address: "29 Stiles Rd, Ste 202, Salem, NH 03079",
+                lat: 42.7887,
+                lon: -71.2009,
+                corridor: "NH-South"
             },
             "Exeter": {
                 dedicated: false,
                 doctors: "Dr. Z. Schonfield",
-                itcs: "Sarah Sabino"
+                itcs: "Sarah Sabino",
+                address: "18 Hampton Rd, Ste 6, Exeter, NH 03833",
+                lat: 42.9817,
+                lon: -70.947,
+                corridor: "NH-Seacoast"
             },
             "Dover": {
                 dedicated: false,
                 doctors: "Dr. Z. Schonfield",
-                itcs: "Sarah Sabino"
+                itcs: "Sarah Sabino",
+                address: "44 Dover Point Rd, Unit C, Dover, NH 03820",
+                lat: 43.1979,
+                lon: -70.8737,
+                corridor: "NH-Seacoast"
             },
             "Portsmouth": {
                 dedicated: true,
                 doctors: "Dr. Z. Schonfield",
-                itcs: "Sarah Sabino"
+                itcs: "Sarah Sabino",
+                address: "1 Cate St, 5th Floor, Portsmouth, NH 03801",
+                lat: 43.0718,
+                lon: -70.7626,
+                corridor: "NH-Seacoast"
             },
             "Danvers": {
                 dedicated: true,
                 doctors: "Dr. I. Ahson",
-                itcs: "Lisa Gigli"
+                itcs: "Lisa Gigli",
+                address: "80 Lindall St, Ste 8, Danvers, MA 01923",
+                lat: 42.5751,
+                lon: -70.93,
+                corridor: "North-Shore"
             },
             "North Andover": {
                 dedicated: true,
                 doctors: "Dr. J. Kim; Dr. M. Frykenberg",
-                itcs: "Carla Veras-Claudio"
+                itcs: "Carla Veras-Claudio",
+                address: "555 Turnpike St, Ste 41A, North Andover, MA 01845",
+                lat: 42.6987,
+                lon: -71.1351,
+                corridor: "Merrimack-Valley"
             },
             "Burlington": {
                 dedicated: false,
                 doctors: "Dr. J. Kim",
-                itcs: "Carla Veras-Claudio; Kiley Lathrop"
+                itcs: "Carla Veras-Claudio; Kiley Lathrop",
+                address: "111 S Bedford St, Ste 202, Burlington, MA 01803",
+                lat: 42.5048,
+                lon: -71.1956,
+                corridor: "Route-3-95"
             },
             "Newton": {
                 dedicated: true,
                 doctors: "Dr. I. Ahson; Dr. B. Keyser (implants only)",
-                itcs: "Jess Sullivan"
+                itcs: "Jess Sullivan",
+                address: "313 Washington St, Ste 403, Newton, MA 02458",
+                lat: 42.3370,
+                lon: -71.2092,
+                corridor: "Route-90-128"
             },
             "Quincy": {
                 dedicated: true,
                 doctors: "Dr. F. Ajiboye",
-                itcs: "Krysten Vaitkus"
+                itcs: "Krysten Vaitkus",
+                address: "500 Congress St, Ste 3D, Quincy, MA 02169",
+                lat: 42.2529,
+                lon: -71.0023,
+                corridor: "South-Shore"
             }
         };
 
@@ -450,12 +498,85 @@
             { from: "Burlington", to: "North Andover" }
         ];
 
+        // Routing utilities
+        const DEFAULT_AM_FACTOR = 1.18;
+        const DEFAULT_PM_FACTOR = 1.25;
+        const CORRIDOR_FACTORS = {
+            "Route-90-128": { am: 1.22, pm: 1.30 },
+            "South-Shore":  { am: 1.15, pm: 1.22 },
+            "Route-3-95":   { am: 1.20, pm: 1.28 },
+            "North-Shore":  { am: 1.18, pm: 1.26 },
+            "Merrimack-Valley": { am: 1.16, pm: 1.24 },
+            "NH-South":     { am: 1.14, pm: 1.20 },
+            "NH-Central":   { am: 1.12, pm: 1.18 },
+            "NH-Seacoast":  { am: 1.12, pm: 1.18 }
+        };
+
+        function factorsForCorridor(corridor) {
+            const f = CORRIDOR_FACTORS[corridor] || {};
+            return { am: f.am || DEFAULT_AM_FACTOR, pm: f.pm || DEFAULT_PM_FACTOR };
+        }
+
+        // OSRM routing cache and queue
+        const ROUTE_CACHE = new Map();
+        const ROUTE_QUEUE = [];
+        let activeRequests = 0;
+        const MAX_CONCURRENT = 2;
+        const REQUEST_DELAY_MS = 450;
+
+        async function osrmRouteSecondsMeters(from, to) {
+            const key = `${from.lat.toFixed(5)},${from.lon.toFixed(5)}->${to.id}`;
+            if (ROUTE_CACHE.has(key)) return ROUTE_CACHE.get(key);
+            return new Promise((resolve, reject) => {
+                ROUTE_QUEUE.push({ from, to, key, resolve, reject });
+                processRouteQueue();
+            });
+        }
+
+        async function processRouteQueue() {
+            if (activeRequests >= MAX_CONCURRENT || ROUTE_QUEUE.length === 0) return;
+            activeRequests++;
+            const { from, to, key, resolve, reject } = ROUTE_QUEUE.shift();
+            const url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`;
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error("OSRM error " + res.status);
+                const json = await res.json();
+                if (!json.routes || !json.routes[0]) throw new Error("No route");
+                const sec = json.routes[0].duration;
+                const m = json.routes[0].distance;
+                const result = { seconds: sec, meters: m };
+                ROUTE_CACHE.set(key, result);
+                resolve(result);
+            } catch (err) {
+                resolve({ seconds: Infinity, meters: Infinity, error: true });
+            } finally {
+                setTimeout(() => { activeRequests--; processRouteQueue(); }, REQUEST_DELAY_MS);
+            }
+        }
+
+        function metersToMiles(m) { return m / 1609.344; }
+        
+        function formatMins(m) {
+            m = Math.round(m);
+            if (m < 60) return m + " min";
+            const h = Math.floor(m / 60);
+            const mm = m % 60;
+            return h + "h " + mm + "m";
+        }
+
         function NHOMSApp() {
             const [offices, setOffices] = useState(initialOffices);
             const [connections, setConnections] = useState(initialConnections);
             const [showAddOffice, setShowAddOffice] = useState(false);
             const [showAddConnection, setShowAddConnection] = useState(false);
             const [editingOffice, setEditingOffice] = useState(null);
+            const [showPatientRouter, setShowPatientRouter] = useState(false);
+            const [patientAddress, setPatientAddress] = useState('');
+            const [patientCoords, setPatientCoords] = useState(null);
+            const [routingLoading, setRoutingLoading] = useState(false);
+            const [routingResults, setRoutingResults] = useState([]);
+            const [routingError, setRoutingError] = useState(null);
             
             const [newOffice, setNewOffice] = useState({
                 name: '',
@@ -471,6 +592,72 @@
 
             const svgRef = useRef(null);
             const containerRef = useRef(null);
+
+            // Patient routing functions
+            const geocodePatientAddress = async () => {
+                if (!patientAddress.trim()) return;
+                setRoutingLoading(true);
+                setRoutingError(null);
+                setRoutingResults([]);
+                
+                try {
+                    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(patientAddress)}`;
+                    const res = await fetch(url, { headers: { "Accept-Language": "en" } });
+                    const data = await res.json();
+                    
+                    if (Array.isArray(data) && data.length > 0) {
+                        const { lat, lon, display_name } = data[0];
+                        const coords = { 
+                            lat: parseFloat(lat), 
+                            lon: parseFloat(lon), 
+                            display_name,
+                            id: 'patient'
+                        };
+                        setPatientCoords(coords);
+                        await computeRoutes(coords);
+                    } else {
+                        setRoutingError("Address not found. Try adding city/state or ZIP.");
+                    }
+                } catch (e) {
+                    setRoutingError("Geocoding failed. Please try again.");
+                } finally {
+                    setRoutingLoading(false);
+                }
+            };
+
+            const computeRoutes = async (coords) => {
+                const officeList = Object.keys(offices).map(name => ({
+                    id: name,
+                    name: name,
+                    ...offices[name]
+                }));
+
+                const promises = officeList.map(async (office) => {
+                    const base = await osrmRouteSecondsMeters(coords, office);
+                    const offPeakMin = base.seconds / 60;
+                    const miles = metersToMiles(base.meters);
+                    const fx = factorsForCorridor(office.corridor);
+                    const am = offPeakMin * fx.am;
+                    const pm = offPeakMin * fx.pm;
+                    
+                    return {
+                        name: office.name,
+                        address: office.address,
+                        corridor: office.corridor,
+                        dedicated: office.dedicated,
+                        doctors: office.doctors,
+                        itcs: office.itcs,
+                        miles: isFinite(miles) ? miles : NaN,
+                        minsOff: isFinite(offPeakMin) ? offPeakMin : Infinity,
+                        minsAm: isFinite(am) ? am : Infinity,
+                        minsPm: isFinite(pm) ? pm : Infinity
+                    };
+                });
+
+                const results = await Promise.all(promises);
+                results.sort((a, b) => (a.minsOff - b.minsOff) || (a.miles - b.miles));
+                setRoutingResults(results);
+            };
 
             useEffect(() => {
                 if (!svgRef.current || !containerRef.current) return;
@@ -898,6 +1085,121 @@
                                         </div>
                                     ))}
                                 </div>
+                            </div>
+
+                            <div className="section">
+                                <h2>🗺️ Patient Routing</h2>
+                                <button 
+                                    className="button"
+                                    onClick={() => setShowPatientRouter(!showPatientRouter)}
+                                >
+                                    {showPatientRouter ? '❌ Close Router' : '📍 Find Closest Offices'}
+                                </button>
+
+                                {showPatientRouter && (
+                                    <div style={{ marginTop: '15px' }}>
+                                        <div className="input-group">
+                                            <label>Patient Address</label>
+                                            <input
+                                                type="text"
+                                                value={patientAddress}
+                                                onChange={(e) => setPatientAddress(e.target.value)}
+                                                placeholder="123 Main St, City, State ZIP"
+                                                onKeyDown={(e) => { if (e.key === 'Enter') geocodePatientAddress(); }}
+                                            />
+                                        </div>
+                                        <button 
+                                            className="button"
+                                            onClick={geocodePatientAddress}
+                                            disabled={routingLoading || !patientAddress.trim()}
+                                        >
+                                            {routingLoading ? '⏳ Calculating Routes...' : '🚗 Calculate Drive Times'}
+                                        </button>
+
+                                        {routingError && (
+                                            <div style={{ 
+                                                marginTop: '10px', 
+                                                padding: '10px', 
+                                                background: '#fee', 
+                                                borderRadius: '8px',
+                                                fontSize: '0.9em',
+                                                color: '#c00'
+                                            }}>
+                                                {routingError}
+                                            </div>
+                                        )}
+
+                                        {patientCoords && (
+                                            <div style={{ 
+                                                marginTop: '10px', 
+                                                padding: '10px', 
+                                                background: '#e8f5e9', 
+                                                borderRadius: '8px',
+                                                fontSize: '0.85em'
+                                            }}>
+                                                📍 {patientCoords.display_name}
+                                            </div>
+                                        )}
+
+                                        {routingResults.length > 0 && (
+                                            <div style={{ marginTop: '15px' }}>
+                                                <div style={{ 
+                                                    fontWeight: '700', 
+                                                    marginBottom: '10px',
+                                                    fontSize: '1.1em'
+                                                }}>
+                                                    Closest Offices:
+                                                </div>
+                                                {routingResults.slice(0, 3).map((result, idx) => (
+                                                    <div 
+                                                        key={result.name}
+                                                        style={{ 
+                                                            background: idx === 0 ? '#e3f2fd' : 'white',
+                                                            padding: '12px',
+                                                            borderRadius: '8px',
+                                                            marginBottom: '8px',
+                                                            border: idx === 0 ? '2px solid #667eea' : '2px solid #e9ecef'
+                                                        }}
+                                                    >
+                                                        <div style={{ fontWeight: '700', color: '#212529' }}>
+                                                            {idx + 1}. {result.name}
+                                                            {idx === 0 && <span style={{ 
+                                                                marginLeft: '8px', 
+                                                                background: '#667eea', 
+                                                                color: 'white',
+                                                                padding: '2px 8px',
+                                                                borderRadius: '12px',
+                                                                fontSize: '0.75em'
+                                                            }}>CLOSEST</span>}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.85em', color: '#6c757d', marginTop: '4px' }}>
+                                                            📏 {result.miles.toFixed(1)} miles
+                                                        </div>
+                                                        <div style={{ fontSize: '0.85em', color: '#6c757d' }}>
+                                                            ⏱️ Off-peak: {formatMins(result.minsOff)}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.85em', color: '#6c757d' }}>
+                                                            🌅 AM peak: {formatMins(result.minsAm)}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.85em', color: '#6c757d' }}>
+                                                            🌆 PM peak: {formatMins(result.minsPm)}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <div style={{ 
+                                            marginTop: '15px', 
+                                            padding: '10px', 
+                                            background: '#fff3cd',
+                                            borderRadius: '8px',
+                                            fontSize: '0.8em'
+                                        }}>
+                                            💡 <strong>Script:</strong> "Our surgeons are accepting new patients at [closest 2 locations]. Which location works better for you?"
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="section">
