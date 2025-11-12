@@ -358,6 +358,77 @@
             marker-end: url(#arrowhead);
         }
 
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+        }
+
+        .modal-content {
+            background: white;
+            margin: 15% auto;
+            padding: 30px;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            animation: modalSlideIn 0.3s ease;
+        }
+
+        @keyframes modalSlideIn {
+            from {
+                transform: translateY(-50px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-header {
+            font-size: 1.5em;
+            font-weight: 700;
+            color: #dc3545;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .modal-body {
+            margin-bottom: 20px;
+        }
+
+        .modal-footer {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+        }
+
+        .pin-input {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 1.2em;
+            text-align: center;
+            letter-spacing: 0.5em;
+            font-weight: 700;
+            margin-top: 10px;
+        }
+
+        .pin-input:focus {
+            outline: none;
+            border-color: #dc3545;
+        }
+
         @media (max-width: 1200px) {
             .content {
                 grid-template-columns: 1fr;
@@ -566,6 +637,8 @@
         }
 
         function NHOMSApp() {
+            const DELETE_PIN = "1234"; // Change this to your desired PIN
+            
             const [offices, setOffices] = useState(initialOffices);
             const [connections, setConnections] = useState(initialConnections);
             const [showAddOffice, setShowAddOffice] = useState(false);
@@ -577,6 +650,9 @@
             const [routingLoading, setRoutingLoading] = useState(false);
             const [routingResults, setRoutingResults] = useState([]);
             const [routingError, setRoutingError] = useState(null);
+            const [deletePin, setDeletePin] = useState('');
+            const [showPinModal, setShowPinModal] = useState(false);
+            const [pendingDelete, setPendingDelete] = useState(null);
             
             const [newOffice, setNewOffice] = useState({
                 name: '',
@@ -831,14 +907,38 @@
             };
 
             const handleDeleteOffice = (officeName) => {
-                const updatedOffices = { ...offices };
-                delete updatedOffices[officeName];
-                setOffices(updatedOffices);
-                
-                const updatedConnections = connections.filter(
-                    conn => conn.from !== officeName && conn.to !== officeName
-                );
-                setConnections(updatedConnections);
+                setPendingDelete({ type: 'office', name: officeName });
+                setShowPinModal(true);
+                setDeletePin('');
+            };
+
+            const confirmDelete = () => {
+                if (deletePin !== DELETE_PIN) {
+                    alert('❌ Incorrect PIN. Deletion cancelled.');
+                    setShowPinModal(false);
+                    setDeletePin('');
+                    setPendingDelete(null);
+                    return;
+                }
+
+                if (pendingDelete) {
+                    if (pendingDelete.type === 'office') {
+                        const updatedOffices = { ...offices };
+                        delete updatedOffices[pendingDelete.name];
+                        setOffices(updatedOffices);
+                        
+                        const updatedConnections = connections.filter(
+                            conn => conn.from !== pendingDelete.name && conn.to !== pendingDelete.name
+                        );
+                        setConnections(updatedConnections);
+                    } else if (pendingDelete.type === 'connection') {
+                        setConnections(connections.filter((_, i) => i !== pendingDelete.index));
+                    }
+                }
+
+                setShowPinModal(false);
+                setDeletePin('');
+                setPendingDelete(null);
             };
 
             const handleAddConnection = () => {
@@ -851,7 +951,9 @@
             };
 
             const handleDeleteConnection = (index) => {
-                setConnections(connections.filter((_, i) => i !== index));
+                setPendingDelete({ type: 'connection', index: index });
+                setShowPinModal(true);
+                setDeletePin('');
             };
 
             const handleEditOffice = (officeName) => {
@@ -1015,73 +1117,11 @@
                                                 </button>
                                                 <button 
                                                     className="button button-small button-danger"
-                                                    onClick={() => {
-                                                        if (confirm(`Delete ${name}?`)) {
-                                                            handleDeleteOffice(name);
-                                                        }
-                                                    }}
+                                                    onClick={() => handleDeleteOffice(name)}
                                                 >
                                                     🗑️ Delete
                                                 </button>
                                             </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="section">
-                                <h2>🔗 Connections</h2>
-                                <button 
-                                    className="button"
-                                    onClick={() => setShowAddConnection(!showAddConnection)}
-                                >
-                                    {showAddConnection ? '❌ Cancel' : '➕ Add Connection'}
-                                </button>
-
-                                {showAddConnection && (
-                                    <div style={{ marginTop: '15px' }}>
-                                        <div className="input-group">
-                                            <label>From Office</label>
-                                            <select
-                                                value={newConnection.from}
-                                                onChange={(e) => setNewConnection({ ...newConnection, from: e.target.value })}
-                                            >
-                                                <option value="">Select office...</option>
-                                                {Object.keys(offices).map(name => (
-                                                    <option key={name} value={name}>{name}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div className="input-group">
-                                            <label>To Office</label>
-                                            <select
-                                                value={newConnection.to}
-                                                onChange={(e) => setNewConnection({ ...newConnection, to: e.target.value })}
-                                            >
-                                                <option value="">Select office...</option>
-                                                {Object.keys(offices).map(name => (
-                                                    <option key={name} value={name}>{name}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <button className="button" onClick={handleAddConnection}>
-                                            ✅ Add Connection
-                                        </button>
-                                    </div>
-                                )}
-
-                                <div style={{ marginTop: '15px' }}>
-                                    {connections.map((conn, idx) => (
-                                        <div key={idx} className="connection-item">
-                                            <span className="connection-text">
-                                                {conn.from} <span className="arrow">→</span> {conn.to}
-                                            </span>
-                                            <button 
-                                                className="button button-small button-danger"
-                                                onClick={() => handleDeleteConnection(idx)}
-                                            >
-                                                🗑️
-                                            </button>
                                         </div>
                                     ))}
                                 </div>
@@ -1203,6 +1243,65 @@
                             </div>
 
                             <div className="section">
+                                <h2>🔗 Connections</h2>
+                                <button 
+                                    className="button"
+                                    onClick={() => setShowAddConnection(!showAddConnection)}
+                                >
+                                    {showAddConnection ? '❌ Cancel' : '➕ Add Connection'}
+                                </button>
+
+                                {showAddConnection && (
+                                    <div style={{ marginTop: '15px' }}>
+                                        <div className="input-group">
+                                            <label>From Office</label>
+                                            <select
+                                                value={newConnection.from}
+                                                onChange={(e) => setNewConnection({ ...newConnection, from: e.target.value })}
+                                            >
+                                                <option value="">Select office...</option>
+                                                {Object.keys(offices).map(name => (
+                                                    <option key={name} value={name}>{name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="input-group">
+                                            <label>To Office</label>
+                                            <select
+                                                value={newConnection.to}
+                                                onChange={(e) => setNewConnection({ ...newConnection, to: e.target.value })}
+                                            >
+                                                <option value="">Select office...</option>
+                                                {Object.keys(offices).map(name => (
+                                                    <option key={name} value={name}>{name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <button className="button" onClick={handleAddConnection}>
+                                            ✅ Add Connection
+                                        </button>
+                                    </div>
+                                )}
+
+                                <div style={{ marginTop: '15px' }}>
+                                    {connections.map((conn, idx) => (
+                                        <div key={idx} className="connection-item">
+                                            <span className="connection-text">
+                                                {conn.from} <span className="arrow">→</span> {conn.to}
+                                            </span>
+                                            <button 
+                                                className="button button-small button-danger"
+                                                onClick={() => handleDeleteConnection(idx)}
+                                            >
+                                                🗑️
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Data Management section hidden - uncomment if needed
+                            <div className="section">
                                 <h2>💾 Data Management</h2>
                                 <button className="button" onClick={exportToJSON}>
                                     📥 Export to JSON
@@ -1217,6 +1316,7 @@
                                     />
                                 </label>
                             </div>
+                            */}
                         </div>
 
                         <div className="visualization">
@@ -1239,6 +1339,60 @@
                             </div>
                         </div>
                     </div>
+
+                    {/* PIN Modal for Delete Confirmation */}
+                    {showPinModal && (
+                        <div className="modal" style={{ display: 'block' }}>
+                            <div className="modal-content">
+                                <div className="modal-header">
+                                    🔒 Delete Confirmation Required
+                                </div>
+                                <div className="modal-body">
+                                    <p style={{ marginBottom: '15px', color: '#6c757d' }}>
+                                        You are about to delete: <strong>{pendingDelete?.type === 'office' ? pendingDelete?.name : 'a connection'}</strong>
+                                    </p>
+                                    <p style={{ marginBottom: '10px', fontSize: '0.9em', color: '#495057' }}>
+                                        Enter PIN to confirm deletion:
+                                    </p>
+                                    <input
+                                        type="password"
+                                        className="pin-input"
+                                        value={deletePin}
+                                        onChange={(e) => setDeletePin(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') confirmDelete();
+                                            if (e.key === 'Escape') {
+                                                setShowPinModal(false);
+                                                setDeletePin('');
+                                                setPendingDelete(null);
+                                            }
+                                        }}
+                                        placeholder="••••"
+                                        maxLength="10"
+                                        autoFocus
+                                    />
+                                </div>
+                                <div className="modal-footer">
+                                    <button 
+                                        className="button button-secondary button-small"
+                                        onClick={() => {
+                                            setShowPinModal(false);
+                                            setDeletePin('');
+                                            setPendingDelete(null);
+                                        }}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button 
+                                        className="button button-danger button-small"
+                                        onClick={confirmDelete}
+                                    >
+                                        🗑️ Delete
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             );
         }
